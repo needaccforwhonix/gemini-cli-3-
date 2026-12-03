@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { simpleGit } from 'simple-git';
+import { simpleGit, type SimpleGitOptions } from 'simple-git';
 import {
   debugLogger,
   getErrorMessage,
@@ -36,6 +36,30 @@ import type { ExtensionManager } from '../extension-manager.js';
 import { EXTENSIONS_CONFIG_FILENAME } from './variables.js';
 
 /**
+ * simple-git 4 refuses to run a command whose environment sets certain git
+ * variables or settings, whatever their values are, unless the matching
+ * `unsafe` option is enabled. `getSafeGitEnv()` sets GIT_ASKPASS,
+ * SSH_ASKPASS, GIT_SSH_COMMAND, GIT_CONFIG_SYSTEM (and GIT_CONFIG_GLOBAL when
+ * the user sets it), and GIT_CONFIG_COUNT entries that override
+ * `credential.helper`, `core.fsmonitor`, `core.hooksPath`, `core.sshCommand`,
+ * `core.pager`, `core.editor`, and `sequence.editor`, so git installs and
+ * update checks need every option below.
+ */
+const GIT_EXTENSION_OPTIONS: Partial<SimpleGitOptions> = {
+  unsafe: {
+    allowUnsafeAskPass: true,
+    allowUnsafeConfigEnvCount: true,
+    allowUnsafeConfigPaths: true,
+    allowUnsafeCredentialHelper: true,
+    allowUnsafeEditor: true,
+    allowUnsafeFsMonitor: true,
+    allowUnsafeHooksPath: true,
+    allowUnsafePager: true,
+    allowUnsafeSshCommand: true,
+  },
+};
+
+/**
  * Clones a Git repository to a specified local path.
  * @param installMetadata The metadata for the extension to install.
  * @param destination The destination path to clone the repository to.
@@ -45,7 +69,11 @@ export async function cloneFromGit(
   destination: string,
 ): Promise<void> {
   try {
-    const git = simpleGit(destination).env(getSafeGitEnv());
+    const safeEnv = getSafeGitEnv();
+    const git = simpleGit(destination, {
+      ...GIT_EXTENSION_OPTIONS,
+      allowEnvironment: Object.keys(safeEnv),
+    }).env(safeEnv);
     let sourceUrl = installMetadata.source;
     const token = getGitHubToken();
     if (token) {
@@ -237,7 +265,11 @@ export async function checkForExtensionUpdate(
 
   try {
     if (installMetadata.type === 'git') {
-      const git = simpleGit(extension.path).env(getSafeGitEnv());
+      const safeEnv = getSafeGitEnv();
+      const git = simpleGit(extension.path, {
+        ...GIT_EXTENSION_OPTIONS,
+        allowEnvironment: Object.keys(safeEnv),
+      }).env(safeEnv);
       const remotes = await git.getRemotes(true);
       if (remotes.length === 0) {
         debugLogger.error('No git remotes found.');
